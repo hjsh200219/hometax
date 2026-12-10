@@ -150,21 +150,29 @@ class HometaxClient:
         if login_type not in {"03", "04"}:
             raise LoginError("INVALID_LOGIN_TYPE", "지원하지 않는 로그인 구분입니다.", 422)
         await self._request("GET", "/")
-        challenge_response = self._json(
-            await self._request(
-                "POST",
-                "/wqAction.do",
-                params={"actionId": "ATXPPZXA001R01", "screenId": "UTXPPABA01"},
-                json={
-                    "pageNo": "",
-                    "pageRef": "",
-                    "pageOrder": "",
-                    "pageCl": "",
-                    "pageExcelYn": "",
-                    "map": {},
-                },
-            )
+        challenge_text = await self._request(
+            "POST",
+            "/wqAction.do",
+            params={"actionId": "ATXPPZXA001R01", "screenId": "UTXPPABA01"},
+            json={
+                "pageNo": "",
+                "pageRef": "",
+                "pageOrder": "",
+                "pageCl": "",
+                "pageExcelYn": "",
+                "map": {},
+            },
         )
+        if not challenge_text.strip():
+            # 짧은 시간에 로그인을 거듭하면 홈택스가 빈 본문을 준다(몇 분 뒤 풀림).
+            # 재시도하지 않는다.
+            raise LoginError(
+                "UPSTREAM_THROTTLED",
+                "홈택스가 잠시 로그인 요청을 받지 않습니다(짧은 시간 연속 로그인). "
+                "몇 분 뒤 다시 시도하세요.",
+                503,
+            )
+        challenge_response = self._json(challenge_text)
         challenge = challenge_response.get("pkcEncSsn")
         if not isinstance(challenge, str) or not 1 <= len(challenge) <= 8192 or "$" in challenge:
             raise LoginError("UPSTREAM_RESPONSE_CHANGED", "홈택스 인증 챌린지를 받지 못했습니다.")

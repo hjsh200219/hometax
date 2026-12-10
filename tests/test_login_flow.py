@@ -129,3 +129,25 @@ async def test_rejection_message_carries_hometax_guidance_once():
     assert "등록되지 않은 인증서" in caught.value.message
     assert attempts.count("/pubcLogin.do") == 1
     await client.close()
+
+
+async def test_blank_challenge_is_reported_as_temporary_block_without_retry():
+    # 실측(2026-12-10): 짧은 시간에 로그인을 거듭하면 챌린지가 200 text/html 공백 5바이트로 온다.
+    # 몇 분 뒤 풀린다. 형식 변경과 구분해 알리고, 다시 시도하지 않는다.
+    attempts = []
+
+    def handler(request):
+        attempts.append(request.url.path)
+        if request.url.path == "/":
+            return httpx.Response(200)
+        return httpx.Response(
+            200, text="   \r\n", headers={"content-type": "text/html; charset=UTF-8"}
+        )
+
+    client = HometaxClient(transport=httpx.MockTransport(handler))
+    with pytest.raises(LoginError) as caught:
+        await client.login(signing_material(), "04")
+    assert caught.value.code == "UPSTREAM_THROTTLED"
+    assert "잠시" in caught.value.message
+    assert attempts == ["/", "/wqAction.do"]
+    await client.close()
