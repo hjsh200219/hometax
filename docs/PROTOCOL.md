@@ -129,3 +129,17 @@ PFX/P12 로딩은 가능하지만 원본 개인키의 VID 부가 속성 복원�
 공개 화면 HTML의 mapper와 입력·출력 VO를 기준으로 요청을 구성했고, 승인된 본인 계정에서 다섯
 action의 성공 응답 계약을 읽기 전용으로 확인했습니다. 카드·현금영수증·계좌 등록이나 공제분류
 변경 action은 호출하지 않습니다.
+
+## 민원증명(사업자등록증명) — 2026-12-10 조사, 미구현
+
+- 메뉴 목록 `POST /userAthEvtxMenuUtil`(`type=3`, 로그인 불필요)에 화면 ID·경로가 있다.
+  사업자등록증명 `UTEABGA0A021`(`/ui/ab/g/a/`), 사업자등록증 재발급 `UTEABAA0A012`(`/ui/ab/a/a/`).
+- `/ui/ab`·`/ui/ca` 화면 파일과 공통 스크립트(`/wcm/ca/common_teca.xml`, `/wcm/comm/ui/nts-report.xml`)는
+  `teht.hometax.go.kr` 에 있다. `teab`·`teca` 는 127.0.0.1 로 풀리고, `hometax.go.kr` 경로는 404 로 넘어간다.
+- 신청 action 은 `ATEABAAA001A01`(사업자등록증명), `ATEABAAA001A02`(재발급). 신청인·수령 정보는 공통 프레임
+  `UTECAAA0Z001`·`UTECAAA0Z002` 에서 채운다. 발급유형 `englCvaAplnYn` N=한글·Y=영문, 영문은 전자문서지갑 수령(12)을 막는다.
+- 출력은 `ATICAAAA004P01` 보고서. 발급(issue) 모드는 Rexpert 네이티브 출력과 MarkAny 보안 인쇄를 쓰고
+  PDF 내보내기 버튼을 끈다(`exportpdf.visible=0`). 이 경로의 재현은 위변조 방지 장치 우회라 구현하지 않는다.
+  열람(viewer) 모드만 MarkAny 없이 HTML 로 열린다(제출용 아님).
+- 연속 로그인·헤드리스 브라우저 조작 뒤 몇 분간 요청이 빈 본문으로 온다(`UPSTREAM_THROTTLED`). 브라우저 화면에는
+  `devtools-detector.js`·`serviceCheck.do?eversafe` 가 실린다 — 자동화 조작은 하지 않는다.
