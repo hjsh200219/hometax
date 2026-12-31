@@ -131,7 +131,16 @@ async def test_rejection_message_carries_hometax_guidance_once():
     await client.close()
 
 
-async def test_blank_challenge_is_reported_as_temporary_block_without_retry():
+@pytest.mark.parametrize(
+    ("body", "code"),
+    [
+        ("", "UPSTREAM_THROTTLED"),
+        ("   \r\n", "UPSTREAM_THROTTLED"),
+        ("<html>private</html>", "UPSTREAM_RESPONSE_CHANGED"),
+        ('{"other":"private"}', "UPSTREAM_RESPONSE_CHANGED"),
+    ],
+)
+async def test_challenge_failure_reports_evidence_without_retry(body, code):
     # 2026-12-10 연속 로그인 뒤 챌린지가 200 text/html 공백 5바이트로 왔고 몇 분 뒤 풀렸다.
     # 2026-12-27 실측에서는 첫 로그인부터 빈 응답이 20분 넘게 이어졌다.
     attempts = []
@@ -140,15 +149,18 @@ async def test_blank_challenge_is_reported_as_temporary_block_without_retry():
         attempts.append(request.url.path)
         if request.url.path == "/":
             return httpx.Response(200)
-        return httpx.Response(
-            200, text="   \r\n", headers={"content-type": "text/html; charset=UTF-8"}
-        )
+        return httpx.Response(200, text=body, headers={"content-type": "text/html; charset=UTF-8"})
 
     client = HometaxClient(transport=httpx.MockTransport(handler))
     with pytest.raises(LoginError) as caught:
         await client.login(signing_material(), "04")
-    assert caught.value.code == "UPSTREAM_THROTTLED"
-    assert "빈 응답" in caught.value.message
-    assert "원인" in caught.value.message
+    assert caught.value.code == code
+    message = caught.value.message
+    assert "인증서 전송 전" in message
+    assert "HTTP 200" in message
+    assert f"{len(body.encode())}바이트" in message
+    assert "private" not in message
+    assert ("빈 응답" in message) == (not body.strip())
+    assert "원인 미확정" in message
     assert attempts == ["/", "/wqAction.do"]
     await client.close()

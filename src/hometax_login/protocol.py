@@ -163,21 +163,30 @@ class HometaxClient:
                 "map": {},
             },
         )
+        evidence = (
+            f"인증서 전송 전, HTTP 200, UTF-8 변환 후 {len(challenge_text.encode('utf-8'))}바이트, "
+            "원인 미확정"
+        )
         if not challenge_text.strip():
             # 2026-12-10에는 몇 분 만에 풀렸지만 2026-12-27에는 첫 로그인부터 20분 넘게 지속됐다.
             # 빈 본문만으로 원인을 구분할 수 없다. 자동으로 재시도하지 않는다.
             raise LoginError(
                 "UPSTREAM_THROTTLED",
-                "홈택스가 로그인 첫 요청에 빈 응답을 보냈습니다. "
-                "원인은 연속 로그인 제한이거나 홈택스의 요청 검사 변경일 수 있습니다. "
-                "반복하지 말고 시간을 둔 뒤 한 번만 다시 시도하고, "
-                "계속되면 홈택스 웹을 이용하세요.",
+                f"홈택스가 로그인 첫 요청에 빈 응답을 보냈습니다({evidence}). "
+                "재시도를 중단하고 홈택스 웹에서 확인하세요.",
                 503,
             )
-        challenge_response = self._json(challenge_text)
+        try:
+            challenge_response = self._json(challenge_text)
+        except LoginError:
+            raise LoginError(
+                "UPSTREAM_RESPONSE_CHANGED", f"인증 응답이 JSON 객체가 아닙니다({evidence})."
+            ) from None
         challenge = challenge_response.get("pkcEncSsn")
         if not isinstance(challenge, str) or not 1 <= len(challenge) <= 8192 or "$" in challenge:
-            raise LoginError("UPSTREAM_RESPONSE_CHANGED", "홈택스 인증 챌린지를 받지 못했습니다.")
+            raise LoginError(
+                "UPSTREAM_RESPONSE_CHANGED", f"인증 응답에 유효한 챌린지가 없습니다({evidence})."
+            )
         signed = base64.b64encode(material.sign(challenge.encode("utf-8"))).decode("ascii")
         serial_number = material.certificate.serial_number
         serial = serial_number.to_bytes((serial_number.bit_length() + 7) // 8, "big").hex()
