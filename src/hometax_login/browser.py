@@ -28,6 +28,7 @@ MAIN_URL = "https://hometax.go.kr/websquare/websquare.html?w2xPath=/ui/pp/index_
 CERT_FRAME_PATH = "/NTSMagicLine4Web/ML4Web/"
 LOGIN_BUTTON = "#mf_txppWframe_loginboxFrame_anchor22"
 FIELD_ID = "input_cert_pw"
+REGISTER_FIELD_ID = "add_browser_password"
 NOTICE_POPUP = "UTXPPABC14"
 
 LOGGED_IN_JS = """() => [...document.querySelectorAll('a,button')].some(
@@ -142,7 +143,17 @@ async def _cert_frame(page, seconds: float = 25):
     raise _fail("BROWSER_SCREEN_CHANGED", "홈택스 인증서 선택창이 뜨지 않았습니다.", 502)
 
 
-async def _select_certificate(frame, entry: CertificateEntry) -> None:
+async def _open_registration(page, frame, entry: CertificateEntry) -> None:
+    """등록 창을 열고 인증서 파일까지만 고른다. 비밀번호는 사람이 가상키보드로 넣는다."""
+    if not (is_hometax(page.url) and is_hometax(frame.url, CERT_FRAME_PATH)):
+        raise _fail("BROWSER_WRONG_SITE", "홈택스 인증서 창이 아니어서 멈췄습니다.")
+    await frame.locator("#in_browser").click(timeout=8_000)
+    await frame.locator(f"#{REGISTER_FIELD_ID}").wait_for(state="visible", timeout=10_000)
+    await frame.locator("#filefile2").set_input_files([entry.cert_path, entry.key_path])
+    await page.bring_to_front()
+
+
+async def _select_certificate(page, frame, entry: CertificateEntry) -> None:
     wanted = _plain(re.sub(r"\(.*", "", display_name(entry.common_name)))
     rows = frame.locator("#dataTable tbody tr")
     matches: list[int] = []
@@ -153,10 +164,11 @@ async def _select_certificate(frame, entry: CertificateEntry) -> None:
             break
         await asyncio.sleep(0.5)
     if not matches:
+        await _open_registration(page, frame, entry)
         raise _fail(
             "BROWSER_CERT_NOT_SAVED",
-            "이 Chrome 에 해당 인증서가 저장돼 있지 않습니다. 인증서 선택창의 「인증서 찾기」에서 "
-            "「브라우저에 인증서 저장」을 켠 채 한 번 직접 등록하세요.",
+            "이 Chrome 에 인증서가 아직 없어 등록 창을 열고 인증서를 골라 두었습니다. "
+            "「브라우저에 인증서 저장」을 켠 채 가상키보드로 비밀번호를 넣고 「확인」을 누르세요.",
         )
     if len(matches) > 1:
         raise _fail("BROWSER_CERT_AMBIGUOUS", "같은 이름의 인증서가 둘 이상이라 멈췄습니다.")
@@ -203,7 +215,7 @@ async def login_on_page(page, entry: CertificateEntry, secret: str, wait: float 
         await page.goto(MAIN_URL, wait_until="domcontentloaded", timeout=30_000)
         await page.locator(LOGIN_BUTTON).click(timeout=30_000)
         frame = await _cert_frame(page)
-        await _select_certificate(frame, entry)
+        await _select_certificate(page, frame, entry)
         await _fill_field(page, frame, secret)
         mark_stop(entry.fingerprint)
         messages.clear()

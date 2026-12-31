@@ -20,6 +20,9 @@ CERT = """<meta charset="utf-8"><script>var keyboardCheck=%(keypad)s;</script>
 <input type="password" id="input_cert_pw" disabled>
 <button id="btn_confirm_iframe" onclick="ok()">확인</button>
 <div id="alert_msg" style="display:none"></div>
+<button id="in_browser" onclick="add_browser_password.style.display='block'">인증서 찾기</button>
+<input type="file" id="filefile2" multiple style="display:none">
+<input type="password" id="add_browser_password" style="display:none">
 <script>
 document.querySelectorAll('tr').forEach(r=>r.onclick=()=>{input_cert_pw.disabled=false});
 let n=0;function ok(){n++;parent.submits=n;
@@ -86,7 +89,6 @@ async def test_rejection_submits_once_and_blocks_next_attempt(fake_site):
     ("options", "code"),
     [
         ({"keypad": "true"}, "BROWSER_KEYPAD_REQUIRED"),
-        ({"rows": ""}, "BROWSER_CERT_NOT_SAVED"),
         ({"rows": ROW + ROW}, "BROWSER_CERT_AMBIGUOUS"),
     ],
 )
@@ -98,6 +100,24 @@ async def test_stops_before_typing(fake_site, options, code):
     assert await page.evaluate("window.submits") is None
     frame = page.frames[-1]
     assert await frame.evaluate("input_cert_pw.value.length") == 0
+    assert not browser.stop_path(ENTRY.fingerprint).exists()
+
+
+async def test_unsaved_certificate_opens_registration_without_password(fake_site, tmp_path):
+    cert, key = tmp_path / "signCert.der", tmp_path / "signPri.key"
+    cert.write_bytes(b"c")
+    key.write_bytes(b"k")
+    entry = SimpleNamespace(cert_path=cert, key_path=key, **vars(ENTRY))
+    page = await fake_site(rows="")
+    with pytest.raises(LoginError) as caught:
+        await browser.login_on_page(page, entry, SECRET, wait=5)
+    assert caught.value.code == "BROWSER_CERT_NOT_SAVED"
+    frame = page.frames[-1]
+    names = await frame.evaluate("[...filefile2.files].map(f => f.name)")
+    assert names == ["signCert.der", "signPri.key"]
+    # 가상키보드 화면이므로 비밀번호 칸은 비워 두고 확인도 누르지 않는다.
+    assert await frame.evaluate("add_browser_password.value + input_cert_pw.value") == ""
+    assert await page.evaluate("window.submits") is None
     assert not browser.stop_path(ENTRY.fingerprint).exists()
 
 
