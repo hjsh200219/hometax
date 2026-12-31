@@ -22,6 +22,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from .browser import DEFAULT_PORT, browser_login, check_not_stopped, clear_stop
 from .cert_discovery import (
     ALIAS_PATTERN,
     CertificateEntry,
@@ -428,6 +429,25 @@ async def cmd_login(context: Context) -> int:
         )
     finally:
         await client.close()
+    return 0
+
+
+async def cmd_browser_login(context: Context) -> int:
+    entry = pick_certificate(context.args)
+    if context.args.clear_stop:
+        clear_stop(entry.fingerprint)
+        emit(context, {"cleared": True}, ["중지 표시를 지웠습니다. 로그인은 하지 않았습니다."])
+        return 0
+    check_not_stopped(entry.fingerprint)
+    password = read_password(entry)
+    # 비밀번호가 틀리면 여기서 끝난다. 홈택스 화면에는 닿지 않는다.
+    load_certificate(entry.cert_path.read_bytes(), entry.key_path.read_bytes(), password, "der")
+    result = await browser_login(entry, password, context.args.port)
+    text = {
+        "already": "이미 로그인된 창입니다. 어느 사업자인지는 화면에서 확인하세요.",
+        "logged_in": "크롬 로그인 완료",
+    }[result]
+    emit(context, {"status": result, "certificate": entry.common_name}, [text])
     return 0
 
 
@@ -1343,6 +1363,12 @@ def build_parser() -> argparse.ArgumentParser:
     login = sub.add_parser("login", help="인증서로 로그인하고 세션을 저장")
     add_cert_options(login)
     login.set_defaults(handler=cmd_login)
+
+    browser = sub.add_parser("browser-login", help="전용 Chrome 의 홈택스 화면에서 로그인")
+    add_cert_options(browser)
+    browser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Chrome 원격 조작 포트")
+    browser.add_argument("--clear-stop", action="store_true", help="실패 뒤 중지 표시만 지움")
+    browser.set_defaults(handler=cmd_browser_login)
 
     listing = sub.add_parser("list", help="조회할 수 있는 사업자 목록")
     listing.set_defaults(handler=cmd_list)
